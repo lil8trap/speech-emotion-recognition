@@ -1,205 +1,91 @@
-#  Speech Emotion Recognition — PyTorch & ONNX Runtime
-It's an end-to-end machine learning application that categorizes the vocal expression into 8 emotion categories using audio feature extraction, training of a neural network with PyTorch and ONNX Runtime for lightweight inference.
+# Speech Emotion Recognition
 
-**[Try the Live Demo](https://speech-emotion-recognition-pytorch.onrender.com)** · **[ Architecture Diagram](docs/architecture.md)**
+[**Try the demo**](https://speech-emotion-recognition-pytorch.onrender.com) · [Run locally](#run-locally) · [Architecture](docs/architecture.md) · [Test results](results/final_test_results.json)
 
+Record or upload a speech clip and compare scores for eight vocal expressions. The Gradio app runs a **PyTorch** model exported to ONNX. Switching to **ONNX Runtime** [reduced local process memory by 43.3%](#why-onnx-runtime) after one prediction.
 
-## Overview
+**Try saying the same sentence twice.** Record “I just found the keys” once calmly and once with surprise. Select **Analyze Emotion** after each take. Which scores change when you keep the words the same?
 
-This project is a walk through of building and deploying an audio classification system, starting fromfeature engineering, training a neural network, optimizing the inferences and creating an interactive web interface.
+Use 3–10 seconds of clear speech. The app accepts up to 30 seconds and 25 MiB per clip. The hosted demo may take a minute to wake up after inactivity.
 
-Users can record their voice using the microphone, or upload an audio file. The application extracts acoustic features and predicts an emotion along with scores for eight emotion classes.
+## Run locally
 
-Model was trained on the RAVDESS acted-speech data set. It is a trial and trial only, and cannot be used as a gauge of the real emotional condition of any particular individual.
-
-## Features
-
-- Record audio and upload files using a microphone via Gradio.
-- The classification of the eight classes of speech emotion.
-- The features used are extracted using 80 MFCC features. 
-- Neural network trained with PyTorch
-- Infers without the need of PyTorch in production.  
-- Ensure that the audio length and file size are correct.
-- Check the length of the audio files and filesize. 
-- Visualization of scores and progress feedback based on emotions.  
-- Automated unit tests
-- Deployment on Render
-
-## Technology Stack
-
-| Category | Technologies |
-|---|---|
-| Language | Python |
-| Model training | PyTorch |
-| Production inference | ONNX Runtime |
-| Audio processing | Librosa, SoundFile, NumPy |
-| Machine learning | scikit-learn |
-| Web interface | Gradio |
-| Hosting | Render |
-| Version control | Git, GitHub |
-
-## System Architecture
-
-```mermaid
-flowchart TD
-    A["Microphone / Audio Upload"]
-    B["Gradio Interface and Audio Validation"]
-    C["Librosa Audio Processing"]
-    D["40 MFCC Coefficients"]
-    E["Mean + Standard Deviation = 80 Features"]
-    F["Saved Feature Scaling"]
-    G["ONNX Neural Network"]
-    H["Softmax: Eight Emotion Scores"]
-    I["Prediction and Visualization"]
-
-    A --> B --> C --> D --> E --> F --> G --> H --> I
-```
-
-For component responsibilities and deployment architecture, see the **[architecture documentation](docs/architecture.md)**.
-
-## Model Architecture
-
-The fully connected neural network has the following structure:
-
-| Layer | Configuration |
-|---|---|
-| Input | 80 MFCC-derived features |
-| Hidden layer 1 | 64 neurons, ReLU |
-| Hidden layer 2 | 32 neurons, ReLU |
-| Output | 8 emotion classes |
-
-The labels that are there are neutral, calm, happy, sad, angry, fearful, disgusted, and surprised. Themodel takes in standardised features. ONNX Runtime produces logits during inference and then appliessoftmax to compute class scores.
-
-## Evaluation
-
-**Held-out speaker test accuracy: 39.58%.**
-
-This was obtained by taking speakers out of the RAVDESS acted-speech database.
-
-The evaluation shows how challenging is the generalisation of speech emotion classification across speakers. A high rating on one of the predictions is not proof of the emotion being right.
-
-The application is designed to be a machine learning engineering demonstration, and not a psychological assessment or production emotion-detection system.
-
-## Optimizing Deployment Memory
-
-PyTorch was used for the original application for training and inference. The application restarted due to memory on Render's free instance.
-
-The trained network was exported to ONNX and connected with ONNX Runtime to decrease the runtime memory requirement.
-
-The conversion was benchmarked with PyTorch with the same model inputs.
-
-**Local measurements:**
-
-| Measurement | PyTorch | ONNX Runtime |
-|---|---:|---:|
-| Process memory after model loading | 205.5 MB | 52.2 MB |
-| Process memory after sample prediction | 319.5 MB | 181.1 MB |
-
-These are not peak memory measurements, but are measurements of Mac OS processes. They are not guaranteed to have the same impact on the Linux deployment.
-
-The difference between the logits of the numerical conversion test was approximately 7.15e-7; all of the test inputs had matching predicted classes.
-
-## Run Locally
-
-Clone the repository:
+The [trained model and scaler](models/) are included. With Git and Python 3.12 installed, run the following in a macOS or Linux terminal.
 
 ```bash
-git clone https://github.com/lil8trap/speech-emotion-recognition-pytorch.git
-cd speech-emotion-recognition-pytorch
-```
-
-Create a virtual environment:
-
-```bash
+git clone https://github.com/lil8trap/speech-emotion-recognition.git
+cd speech-emotion-recognition
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-Install the lightweight inference dependencies:
-
-```bash
 python -m pip install -r requirements-render.txt
-```
-
-Launch the web application:
-
-```bash
 python app.py
 ```
 
-Open `http://127.0.0.1:7860` in your browser.
+Open <http://127.0.0.1:7860>. To restart later, activate the virtual environment in the folder containing `app.py` and run `python app.py`.
 
-For model development, use the dependencies in `requirements.txt`, which include PyTorch.
+## How a clip becomes a prediction
 
-## Testing
+1. [Gradio](app.py) checks the file size and duration. [Librosa](src/features.py) loads the audio as mono at 22,050 Hz.
+2. The feature extractor computes 40 mel-frequency cepstral coefficients (MFCCs) per frame. The mean and standard deviation of each coefficient give **80 features** for a clip of any accepted length.
+3. The [ONNX predictor](src/predict_onnx.py) standardizes each feature using the training set's mean and scale. The [7,528-parameter network](src/model.py) has two hidden layers with 64 and 32 units, each followed by ReLU.
+4. Softmax converts the eight outputs into scores. The app highlights the highest score and shows all eight labels — neutral, calm, happy, sad, angry, fearful, disgust, and surprised.
 
-Run the automated tests using the full development environment:
+## Evaluation on unseen speakers
+
+The [data preparation script](src/prepare_data.py) splits RAVDESS by actor so that no test speaker appears in training or validation. Actors 01–16 form the training set, 17–20 the validation set, and 21–24 the test set.
+
+| Test set | Correct predictions | Accuracy | Macro F1 |
+| --- | ---: | ---: | ---: |
+| 4 actors, 240 clips | 95 | **39.58%** | **0.373** |
+
+[Saved results](results/final_test_results.json) are for the class-weighted PyTorch model at epoch 91. Macro F1 gives each expression equal weight.
+
+RAVDESS contains acted speech. The model always picks one of the eight labels, even for background noise. A high score cannot establish how the speaker feels.
+
+## Why ONNX Runtime
+
+The original PyTorch service hit memory limits on Render. The app now reuses a single ONNX Runtime CPU session and keeps PyTorch out of the web process. In a local macOS comparison, this saved **138.4 MB after one prediction**.
+
+| When measured | PyTorch | ONNX Runtime | Reduction |
+| --- | ---: | ---: | ---: |
+| After model load | 205.5 MB | 52.2 MB | 74.6% |
+| After one prediction | 319.5 MB | 181.1 MB | 43.3% |
+
+These are snapshots of process memory on macOS. Peak memory and usage on Render's Linux instances may differ.
+
+Render installs `requirements-render.txt` and starts `python app.py`. The server reads `PORT` (default `7860`). Set `ENABLE_WARMUP=1` to run a prediction at startup.
+
+## Verify the model
+
+With just the app dependencies installed, run the [ONNX test](tests/test_onnx.py). It generates a temporary WAV, runs the exported model, and checks that the eight scores sum to one and agree with the predicted label.
 
 ```bash
+python -m unittest discover -s tests -p 'test_onnx.py' -v
+```
+
+For the full suite and the [PyTorch–ONNX comparison](compare_onnx.py), install the development dependencies in the same environment.
+
+```bash
+python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
+python compare_onnx.py
 ```
 
-The existing suite includes seven tests covering feature extraction, checkpoint loading, classifier outputs, emotion labels, and end-to-end inference.
+The comparison checks raw model outputs (logits) on ten reproducible feature vectors. Both runtimes chose the same class for all ten. This measures how faithfully the export preserves the PyTorch model's behaviour.
 
-## Project Structure
+## Evaluate or retrain on RAVDESS
 
-```text
-speech-emotion-recognition-pytorch/
-├── app.py
-├── src/
-│   ├── features.py
-│   ├── model.py
-│   ├── predict.py
-│   ├── predict_onnx.py
-│   ├── train.py
-│   ├── evaluate.py
-│   └── prepare_data.py
-├── models/
-│   ├── emotion_classifier.onnx
-│   ├── emotion_classifier.onnx.data
-│   ├── emotion_scaler.npz
-│   └── emotion_nn_80_weighted_checkpoint.pt
-├── docs/
-│   └── architecture.md
-├── tests/
-│   └── test_pipeline.py
-├── export_onnx.py
-├── compare_onnx.py
-├── requirements.txt
-└── requirements-render.txt
-```
+Download `Audio_Speech_Actors_01-24.zip` from [RAVDESS on Zenodo](https://zenodo.org/records/1188976) by Steven R. Livingstone and Frank A. Russo. Extract the actor folders under `data/ravdess/Audio_Speech_Actors_01-24/`. Two tests skip automatically if the sample in `Actor_01/` is missing.
 
-## Deployment
-
-The application is deployed as a Python web service on Render.
-
-Build command:
+To evaluate the bundled checkpoint, run these commands with the development dependencies installed.
 
 ```bash
-pip install -r requirements-render.txt
+python -m src.prepare_data
+python -m src.evaluate --split test --checkpoint models/emotion_nn_80_weighted_checkpoint.pt
 ```
 
-Start command:
+To train a new model on the prepared features, run `python -m src.train` followed by `python -m src.evaluate --split test`. [Training](src/train.py) writes `models/emotion_nn_reproduced.pt` and leaves the demo's exported model unchanged.
 
-```bash
-python app.py
-```
-The application uses the value of the environment variable PORT set by Render to read the server port.
+---
 
-The startup warmup is not mandatory and will be disabled by default if the parameter ENABLE_WARMUP=0.
-
-The delays after inactivity can be caused by free hosting.
-
-## Limitations and Future Improvements
-
-- Add more training data and experiment with models to enhance speaker-independent generalization
-- Test out the performance in various accents, mics and recording environments
-- Enhance the skill of prediction calibration and communication of confidence.
-- Scale up automated testing of ONNX deployment path.
-- Continue to track memory usage/cold start behavior
-
-## Author
-
-Developed as a personal machine learning and software engineering portfolio project.
-
-**GitHub:** [lil8trap](https://github.com/lil8trap)
+Built by [lil8trap](https://github.com/lil8trap).
